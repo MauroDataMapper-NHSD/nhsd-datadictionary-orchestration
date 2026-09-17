@@ -212,14 +212,14 @@ SPDX-License-Identifier: Apache-2.0
                       <td>{{ relationship.relationship }}</td>
                       <td>
                         <a
-                          class="{{ relationship.stereotype }}"
+                          class="{{ relationship.targetClass.stereotypeForPreview }}"
                           uiSref="app.container.preview.detail"
                           [uiParams]="{
                             branch: branch,
-                            index: relationship.stereotype,
-                            id: relationship.catalogueItemId
+                            index: relationship.targetClass.stereotypeForPreview,
+                            id: relationship.targetClass.catalogueItemId
                           }"
-                          >{{ relationship.name }}</a
+                          >{{ relationship.targetClass.name }}</a
                         >
                       </td>
                     </tr>

@@ -230,9 +230,7 @@ export interface PreviewChangeLogEntry {
 export interface PreviewRelationship {
   key: string;
   relationship: string;
-  catalogueItemId: string;
-  name: string;
-  stereotype: Stereotype;
+  targetClass: NhsDataDictionaryComponent;
 }
 
 /**
