@@ -227,10 +227,29 @@ export function prettifyPreviewStereotype(stereotype: string | undefined) {
   return (normalized && previewTypeLabelMap[normalized]) ?? stereotype;
 }
 
+export function getPreviewItemHref(
+  branchId: string | undefined,
+  item: {
+    stereotype?: string;
+    stereotypeForPreview?: string;
+    catalogueItemId?: string;
+    catalogueId?: string;
+    id?: string;
+  }
+) {
+  const itemId = resolvePreviewItemId(item);
+  const routeIndex = normalizePreviewRouteIndex(item.stereotypeForPreview ?? item.stereotype);
+
+  if (!branchId || !itemId || !routeIndex) {
+    return undefined;
+  }
+
+  return `/preview/${encodeURIComponent(branchId)}/${encodeURIComponent(routeIndex)}/${encodeURIComponent(itemId)}`;
+}
+
 export function scrollToAnchor(anchor: string) {
   const element = document.getElementById(anchor);
   if (element) {
     element.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
-

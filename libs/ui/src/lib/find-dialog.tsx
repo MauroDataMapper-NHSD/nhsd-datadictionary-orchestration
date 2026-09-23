@@ -9,6 +9,7 @@ export interface FindDialogItem {
   retired?: boolean;
   description?: string;
   catalogueItemId: string;
+  mauroPath: string;
 }
 
 export interface FindSearchRequest {
@@ -30,6 +31,7 @@ export interface FindDialogProps {
   title?: string;
   placeholder?: string;
   pageSize?: number;
+  renderFooter?: ReactElement;
 }
 
 const DEBOUNCE_MS = 300;
@@ -41,7 +43,8 @@ export function FindDialog({
   onSelect,
   title = 'Find',
   placeholder = 'Search',
-  pageSize = 100
+  pageSize = 100,
+  renderFooter
 }: FindDialogProps): ReactElement {
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<FindDialogItem[]>([]);
@@ -294,8 +297,8 @@ export function FindDialog({
         <Box ref={resultsRef} className={styles.findDialogResults} onScroll={handleResultsScroll}>
           {resultsContent}
         </Box>
+        {renderFooter}
       </Stack>
     </Modal>
   );
 }
-

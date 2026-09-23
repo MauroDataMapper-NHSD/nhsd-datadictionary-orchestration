@@ -35,7 +35,15 @@ import {
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import styles from './app.module.scss';
-import { BranchPicker, BranchPickerOption, PageOption, PreviewBreadcrumb, PreviewToc, TocLink } from 'ui';
+import {
+  BranchPicker,
+  BranchPickerOption,
+  filterHtmlLinks,
+  PageOption,
+  PreviewBreadcrumb,
+  PreviewToc,
+  TocLink
+} from 'ui';
 import { useBranchesContext } from './branches-context';
 import {
   indexTitleMap,
@@ -114,6 +122,70 @@ export interface BusinessDefinitionEditData {
   fullName: string;
   indexName: string;
   description: string;
+}
+
+export type EditablePreviewType =
+  | 'element'
+  | 'attribute'
+  | 'class'
+  | 'dataSet'
+  | 'supportingInformation'
+  | 'dataSetConstraint'
+  | 'dataSetFolder';
+
+export interface PreviewItemEditData {
+  previewType: EditablePreviewType;
+  name: string;
+  status: 'Preparatory' | 'Live' | 'Retired';
+  retiredDate: string;
+  validFrom: string;
+  validTo: string;
+  defaultShortDescription: boolean;
+  shortDescription: string;
+  titleCaseName: string;
+  websitePageHeading: string;
+  noAliasesRequired: boolean;
+  shortName: string;
+  alsoKnownAs: string;
+  plural: string;
+  formerly: string;
+  fullName: string;
+  indexName: string;
+  codedItem: boolean;
+  nationalCodes: PreviewNationalCodeEditData[];
+  description: string;
+}
+
+export interface PreviewNationalCodeEditData {
+  id: string;
+  code: string;
+  definition: string;
+  isRetired: boolean;
+}
+
+function getAliasFieldValue(
+  aliases: Record<string, string> | undefined,
+  fieldName: string,
+  fallback = ''
+): string {
+  const normalizedFieldName = fieldName.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  const aliasEntry = Object.entries(aliases ?? {}).find(
+    ([key]) => key.replace(/[^a-z0-9]/gi, '').toLowerCase() === normalizedFieldName
+  );
+
+  return aliasEntry?.[1] ?? fallback;
+}
+
+function isEditablePreviewType(value: string | undefined): value is EditablePreviewType {
+  return (
+    value === 'element' ||
+    value === 'attribute' ||
+    value === 'class' ||
+    value === 'dataSet' ||
+    value === 'supportingInformation' ||
+    value === 'dataSetConstraint' ||
+    value === 'dataSetFolder'
+  );
 }
 
 function useApi() {
@@ -939,15 +1011,19 @@ export function PreviewIndexPage() {
 
 export function PreviewDetailPage({
   onPageOptionsChange,
-  onEditBusinessDefinition
+  onEditBusinessDefinition,
+  onEditPreviewItem
 }: {
   onPageOptionsChange?: (options: PageOption[]) => void;
   onEditBusinessDefinition?: (data: BusinessDefinitionEditData) => void;
+  onEditPreviewItem?: (data: PreviewItemEditData) => void;
 }) {
   const api = useApi();
   const { branch: branchId, index, id } = useParams();
   const [detail, setDetail] = useState<RichPreviewDetail | null>(null);
   const [references, setReferences] = useState<PreviewReference[]>([]);
+  const [filteredDescription, setFilteredDescription] = useState<string>();
+  const [filteredNationalCodeDescriptions, setFilteredNationalCodeDescriptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingRefs, setLoadingRefs] = useState(false);
   const normalizedIndex = normalizePreviewRouteIndex(index);
@@ -978,6 +1054,76 @@ export function PreviewDetailPage({
      return () => controller.abort();
    }, [api, branchId, endpoint, id]);
 
+  const description =
+    detail?.description ??
+    (typeof detail?.htmlDescription === 'string' ? detail.htmlDescription : undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!description || !branchId) {
+      setFilteredDescription(description);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void filterHtmlLinks(
+      description,
+      ({ path }) => api.getPreviewPath(branchId, path)
+    )
+      .then((filteredValue) => {
+        if (!cancelled) {
+          setFilteredDescription(filteredValue);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          console.error('Failed to filter preview description links:', error);
+          setFilteredDescription(description);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, branchId, description]);
+
+  const nationalCodes = detail?.nationalCodes;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!nationalCodes || !branchId) {
+      setFilteredNationalCodeDescriptions([]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void Promise.all(
+      nationalCodes.map(async (code) => {
+        try {
+          return await filterHtmlLinks(
+            code.description,
+            ({ path }) => api.getPreviewPath(branchId, path)
+          );
+        } catch (error) {
+          console.error(`Failed to filter national code description "${code.code}":`, error);
+          return code.description;
+        }
+      })
+    ).then((filteredDescriptions) => {
+      if (!cancelled) {
+        setFilteredNationalCodeDescriptions(filteredDescriptions);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, branchId, nationalCodes]);
+
    const loadReferences = () => {
      if (!branchId || !endpoint || !id) return;
      setLoadingRefs(true);
@@ -996,7 +1142,11 @@ export function PreviewDetailPage({
     normalizePreviewRouteIndex(detail?.stereotype) === 'businessDefinition';
 
   useEffect(() => {
-    if (!detail || !isBusinessDefinitionPreview || !onPageOptionsChange) {
+    if (
+      !detail ||
+      (!isEditablePreviewType(normalizedIndex) && !isBusinessDefinitionPreview) ||
+      !onPageOptionsChange
+    ) {
       onPageOptionsChange?.([]);
       return;
     }
@@ -1004,37 +1154,82 @@ export function PreviewDetailPage({
     onPageOptionsChange([
       {
         label: 'Edit this page...',
-        onClick: () =>
-          onEditBusinessDefinition?.({
-            name: detail.name,
-            stereotypeForPreview: detail.stereotypeForPreview ?? detail.stereotype,
-            titleClassName:
-              detail.stereotypeForPreview ??
-              detail.stereotype ??
-              normalizedIndex ??
-              'businessDefinition',
-            status: detail.isRetired ? 'Retired' : detail.isPreparatory ? 'Preparatory' : 'Live',
-            retiredDate: detail.retiredDate ?? '',
-            validFrom: detail.validFrom ?? '',
-            validTo: detail.validTo ?? '',
-            defaultShortDescription: !detail.shortDescription,
-            shortDescription: detail.shortDescription ?? '',
-            titleCaseName: detail.titleCaseName ?? '',
-            websitePageHeading: detail.websitePageHeading ?? '',
-            noAliasesRequired: !!detail.noAliasesRequired,
-            shortName: detail.shortName ?? '',
-            alsoKnownAs: detail.alsoKnownAsText ?? '',
-            plural: detail.plural ?? '',
-            formerly: detail.formerly ?? '',
-            fullName: detail.fullName ?? '',
-            indexName: detail.indexName ?? '',
-            description: detail.description ?? ''
-          })
+        onClick: () => {
+          if (isBusinessDefinitionPreview) {
+            onEditBusinessDefinition?.({
+              name: detail.name,
+              stereotypeForPreview: detail.stereotypeForPreview ?? detail.stereotype,
+              titleClassName:
+                detail.stereotypeForPreview ??
+                detail.stereotype ??
+                normalizedIndex ??
+                'businessDefinition',
+              status: detail.isRetired ? 'Retired' : detail.isPreparatory ? 'Preparatory' : 'Live',
+              retiredDate: detail.retiredDate ?? '',
+              validFrom: detail.validFrom ?? '',
+              validTo: detail.validTo ?? '',
+              defaultShortDescription: !detail.shortDescription,
+              shortDescription: detail.shortDescription ?? '',
+              titleCaseName: detail.titleCaseName ?? '',
+              websitePageHeading: detail.websitePageHeading ?? '',
+              noAliasesRequired: !!detail.noAliasesRequired,
+              shortName: detail.shortName ?? '',
+              alsoKnownAs: detail.alsoKnownAsText ?? '',
+              plural: detail.plural ?? '',
+              formerly: detail.formerly ?? '',
+              fullName: detail.fullName ?? '',
+              indexName: detail.indexName ?? '',
+              description: detail.description ?? ''
+            });
+            return;
+          }
+
+          if (isEditablePreviewType(normalizedIndex)) {
+            onEditPreviewItem?.({
+              previewType: normalizedIndex,
+              name: detail.name,
+              status: detail.isRetired ? 'Retired' : detail.isPreparatory ? 'Preparatory' : 'Live',
+              retiredDate: detail.retiredDate ?? '',
+              validFrom: detail.validFrom ?? '',
+              validTo: detail.validTo ?? '',
+              defaultShortDescription: !detail.shortDescription,
+              shortDescription: detail.shortDescription ?? '',
+              titleCaseName: detail.titleCaseName ?? '',
+              websitePageHeading: detail.websitePageHeading ?? '',
+              noAliasesRequired: !!detail.noAliasesRequired,
+              shortName: getAliasFieldValue(detail.alsoKnownAs, 'Short Name', detail.shortName ?? ''),
+              alsoKnownAs: getAliasFieldValue(
+                detail.alsoKnownAs,
+                'Also Known As',
+                detail.alsoKnownAsText ?? ''
+              ),
+              plural: getAliasFieldValue(detail.alsoKnownAs, 'Plural', detail.plural ?? ''),
+              formerly: getAliasFieldValue(detail.alsoKnownAs, 'Formerly', detail.formerly ?? ''),
+              fullName: getAliasFieldValue(detail.alsoKnownAs, 'Full Name', detail.fullName ?? ''),
+              indexName: getAliasFieldValue(detail.alsoKnownAs, 'Index Name', detail.indexName ?? ''),
+              codedItem: !!detail.nationalCodes,
+              nationalCodes: (detail.nationalCodes ?? []).map((nationalCode, index) => ({
+                id: `preview-national-code-${index}-${nationalCode.code}`,
+                code: nationalCode.code,
+                definition: nationalCode.description,
+                isRetired: nationalCode.isRetired ?? false
+              })),
+              description: detail.description ?? ''
+            });
+          }
+        }
       }
     ]);
 
     return () => onPageOptionsChange([]);
-  }, [detail, isBusinessDefinitionPreview, onEditBusinessDefinition, onPageOptionsChange]);
+  }, [
+    detail,
+    isBusinessDefinitionPreview,
+    normalizedIndex,
+    onEditBusinessDefinition,
+    onEditPreviewItem,
+    onPageOptionsChange
+  ]);
 
   if (!branchId || !normalizedIndex || !id) {
     return <Alert color="yellow">Preview detail route is incomplete.</Alert>;
@@ -1052,7 +1247,7 @@ export function PreviewDetailPage({
 
    const tocLinks: TocLink[] = [];
    if (detail.formatLength) tocLinks.push({ label: 'Format / Length', anchor: sectionId('Format / Length') });
-   if (detail.htmlDescription) tocLinks.push({ label: 'Description', anchor: sectionId('Description') });
+   if (filteredDescription) tocLinks.push({ label: 'Description', anchor: sectionId('Description') });
   if (detail.nationalCodes?.length) tocLinks.push({ label: 'National Codes', anchor: sectionId('National Codes') });
   if (detail.defaultCodes?.length) tocLinks.push({ label: 'Default Codes', anchor: sectionId('Default Codes') });
   if (detail.definition) tocLinks.push({ label: 'Specification', anchor: sectionId('Specification') });
@@ -1120,7 +1315,7 @@ export function PreviewDetailPage({
               </PreviewSection>
             )}
 
-            {Boolean(detail.htmlDescription) && (
+            {Boolean(filteredDescription) && (
               <PreviewSection title='Description'>
                 <div className='- topic/body body'>
                   <div className='- topic/div div'>
@@ -1129,7 +1324,7 @@ export function PreviewDetailPage({
                     )}
                     <p
                       className='- topic/p p'
-                      dangerouslySetInnerHTML={{ __html: String(detail.htmlDescription ?? '') }}
+                      dangerouslySetInnerHTML={{ __html: filteredDescription ?? '' }}
                     />
                   </div>
                 </div>
@@ -1148,11 +1343,15 @@ export function PreviewDetailPage({
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {detail.nationalCodes.map((code) => (
+                    {detail.nationalCodes.map((code, index) => (
                       <Table.Tr key={code.code}>
                         <Table.Td>{code.code}</Table.Td>
                         <Table.Td>
-                          <Box dangerouslySetInnerHTML={{ __html: code.description }} />
+                          <Box
+                            dangerouslySetInnerHTML={{
+                              __html: filteredNationalCodeDescriptions[index] ?? code.description
+                            }}
+                          />
                         </Table.Td>
                       </Table.Tr>
                     ))}
@@ -1421,22 +1620,6 @@ export function PreviewDetailPage({
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

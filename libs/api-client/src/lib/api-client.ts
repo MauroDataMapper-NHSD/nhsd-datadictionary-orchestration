@@ -10,6 +10,7 @@ export type BranchSummary = {
   branchName?: string;
   modelVersionTag?: string;
   modelVersion?: string;
+  modelVersionFinalised?: boolean;
   createdBy?: string;
 };
 
@@ -91,6 +92,11 @@ export type PreviewDetail = {
   [key: string]: unknown;
 };
 
+export type PreviewPath = {
+  path: string;
+  stereotype: string;
+};
+
 export type PreviewReference = {
   catalogueId?: string;
   name?: string;
@@ -122,6 +128,7 @@ export type ChangeLog = {
 export interface PreviewCodeReference {
   code: string;
   description: string;
+  isRetired?: boolean;
 }
 
 export type GeneratedArtifact = {
@@ -284,6 +291,18 @@ export class OrchestrationApiClient {
     return fetchJsonDedup<PreviewDetail>(
       `${this.config.baseUrl}/api/nhsdd/${encodeURIComponent(branchId)}/preview/${encodeURIComponent(index)}/${encodeURIComponent(id)}`
     );
+  }
+
+  async getPreviewPath(dictionaryId: string, path: string): Promise<PreviewPath> {
+    if (!dictionaryId || !path) {
+      throw new Error('Invalid preview path request');
+    }
+
+    const searchParams = new URLSearchParams({ path });
+    const url =
+      `${this.config.baseUrl}/api/nhsdd/${encodeURIComponent(dictionaryId)}/previewPath` +
+      `?${searchParams.toString()}`;
+    return fetchJsonDedup<PreviewPath>(url);
   }
 
   async getPreviewReferences(branchId: string, index: string, id: string): Promise<PreviewReference[]> {

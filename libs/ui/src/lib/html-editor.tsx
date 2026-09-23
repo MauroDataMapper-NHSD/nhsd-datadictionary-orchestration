@@ -1,4 +1,4 @@
-import { Button, Modal, Stack, Text, Textarea } from '@mantine/core';
+import { Textarea } from '@mantine/core';
 import { RichTextEditor } from '@mantine/tiptap';
 import { IconCode, IconEye, IconLinkPlus } from '@tabler/icons-react';
 import Link from '@tiptap/extension-link';
@@ -7,36 +7,104 @@ import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import type { FindDialogItem, FindSearchPage, FindSearchRequest } from './find-dialog';
+import { DictionaryItemLinkDialog } from './dictionary-item-link-dialog';
 
 export interface HtmlEditorProps {
   value: string;
   onChange: (value: string) => void;
   stickyOffset?: number;
+  onDictionaryItemSearch?: (request: FindSearchRequest) => Promise<FindSearchPage>;
+  filterPreviewHtml?: (html: string) => Promise<string>;
 }
 
 function isDictionaryInsertShortcut(event: KeyboardEvent): boolean {
   return (event.ctrlKey || event.metaKey) && event.code === 'Space';
 }
 
-export function HtmlEditor({ value, onChange, stickyOffset = 60 }: HtmlEditorProps): ReactElement {
+function isAllowedUri(url: string, defaultValidate: (url: string) => boolean): boolean {
+  return /^[a-z]{2}:/i.test(url) || defaultValidate(url);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      })[character] ?? character
+  );
+}
+
+function buildDictionaryItemLinkHtml(item: FindDialogItem): string {
+  const classAttribute = item.stereotype ? ` class="${escapeHtml(item.stereotype)}"` : '';
+  return `<a${classAttribute} href="${escapeHtml(item.mauroPath)}">${escapeHtml(item.name)}</a>`;
+}
+
+export function HtmlEditor({
+  value,
+  onChange,
+  stickyOffset = 60,
+  onDictionaryItemSearch,
+  filterPreviewHtml
+}: HtmlEditorProps): ReactElement {
   const [sourceMode, setSourceMode] = useState(false);
   const [sourceValue, setSourceValue] = useState(value);
+  const [previewValue, setPreviewValue] = useState(value);
   const [insertDictionaryDialogOpen, setInsertDictionaryDialogOpen] = useState(false);
 
   const openInsertDictionaryDialog = useCallback(() => {
+    if (!onDictionaryItemSearch) {
+      return;
+    }
     setInsertDictionaryDialogOpen(true);
-  }, []);
+  }, [onDictionaryItemSearch]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (sourceMode || !filterPreviewHtml) {
+      setPreviewValue(value);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void filterPreviewHtml(value)
+      .then((filteredValue) => {
+        if (!cancelled) {
+          setPreviewValue(filteredValue);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          console.error('Failed to filter preview HTML links.', error);
+          setPreviewValue(value);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filterPreviewHtml, sourceMode, value]);
 
   const editor = useEditor({
     extensions: [
-      StarterKit,
-      Link.configure({ openOnClick: false }),
+      StarterKit.configure({ link: false }),
+      Link.configure({
+        openOnClick: false,
+        isAllowedUri: (url, { defaultValidate }) => isAllowedUri(url, defaultValidate)
+      }),
       Table.configure({ resizable: true }),
       TableRow,
       TableHeader,
       TableCell
     ],
-    content: value,
+    content: previewValue,
     onUpdate: ({ editor: currentEditor }) => {
       if (!sourceMode) {
         onChange(currentEditor.getHTML());
@@ -54,10 +122,10 @@ export function HtmlEditor({ value, onChange, stickyOffset = 60 }: HtmlEditorPro
       return;
     }
 
-    if (editor.getHTML() !== value) {
-      editor.commands.setContent(value, { emitUpdate: false });
+    if (editor.getHTML() !== previewValue) {
+      editor.commands.setContent(previewValue, { emitUpdate: false });
     }
-  }, [editor, sourceMode, value]);
+  }, [editor, previewValue, sourceMode, value]);
 
   useEffect(() => {
     if (!editor) {
@@ -98,6 +166,23 @@ export function HtmlEditor({ value, onChange, stickyOffset = 60 }: HtmlEditorPro
     event.preventDefault();
     openInsertDictionaryDialog();
   };
+
+  const handleDictionaryItemSelect = useCallback(
+    (item: FindDialogItem) => {
+      const linkHtml = buildDictionaryItemLinkHtml(item);
+
+      if (sourceMode) {
+        const nextValue = `${sourceValue}${linkHtml}`;
+        setSourceValue(nextValue);
+        onChange(nextValue);
+      } else {
+        editor?.chain().insertContent(linkHtml).run();
+      }
+
+      setInsertDictionaryDialogOpen(false);
+    },
+    [editor, onChange, sourceMode, sourceValue]
+  );
 
   return (
     <>
@@ -196,6 +281,7 @@ export function HtmlEditor({ value, onChange, stickyOffset = 60 }: HtmlEditorPro
               onClick={openInsertDictionaryDialog}
               aria-label='Insert Link to Dictionary Item'
               title='Insert Link to Dictionary Item'
+              disabled={!onDictionaryItemSearch}
             >
               <IconLinkPlus size={16} stroke={2} />
             </RichTextEditor.Control>
@@ -216,29 +302,14 @@ export function HtmlEditor({ value, onChange, stickyOffset = 60 }: HtmlEditorPro
         )}
       </RichTextEditor>
 
-      <Modal
-        data-modal-role='html-editor-dictionary-link'
-        opened={insertDictionaryDialogOpen}
-        onClose={() => setInsertDictionaryDialogOpen(false)}
-        title='Insert Link to Dictionary Item'
-        size='sm'
-        centered
-      >
-        <Stack gap='sm'>
-          <Text size='sm' c='dimmed'>
-            Dictionary item selector will be added here.
-          </Text>
-          <Button variant='default' onClick={() => setInsertDictionaryDialogOpen(false)}>
-            Close
-          </Button>
-        </Stack>
-      </Modal>
+      {onDictionaryItemSearch ? (
+        <DictionaryItemLinkDialog
+          opened={insertDictionaryDialogOpen}
+          onClose={() => setInsertDictionaryDialogOpen(false)}
+          onSearch={onDictionaryItemSearch}
+          onSelect={handleDictionaryItemSelect}
+        />
+      ) : null}
     </>
   );
 }
-
-
-
-
-
-

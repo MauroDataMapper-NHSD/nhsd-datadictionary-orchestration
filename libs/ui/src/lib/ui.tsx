@@ -53,6 +53,7 @@ export interface AppLayoutProps {
   pageOptionsLabel?: string;
   branchOptions?: BranchPickerOption[];
   selectedBranchId?: string | null;
+  selectedBranchFinalised?: boolean;
   onBranchChange?: (branchId: string) => void;
   onLoadStatistics?: (branchId: string) => Promise<StatisticsMenuRow[]>;
   onLoadIntegrityChecks?: (branchId: string) => Promise<IntegrityCheckMenuCheck[]>;
@@ -128,6 +129,7 @@ export interface AboutData {
 }
 
 export function AppLayout({ appTitle, version, links, pageOptions = [], pageOptionsLabel = 'Page options...', branchOptions = [], selectedBranchId = null,
+                            selectedBranchFinalised = false,
                             onBranchChange, onLoadStatistics,
                             onLoadIntegrityChecks, onRunChangePaperPreview, onGeneratePublish,
                             onLoadAbout, mauroBaseUrl = '', signInHref,
@@ -260,7 +262,7 @@ export function AppLayout({ appTitle, version, links, pageOptions = [], pageOpti
   };
 
   const showBranchSelector = isSignedIn && branchOptions.length > 0 && !!onBranchChange && !!selectedBranchId;
-  const showPageOptions = showBranchSelector && pageOptions.length > 0;
+  const showPageOptions = showBranchSelector && !selectedBranchFinalised && pageOptions.length > 0;
   const headerHeight = showBranchSelector ? 160 : 80;
 
   const openStatistics = async () => {
