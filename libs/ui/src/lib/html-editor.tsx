@@ -6,7 +6,7 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FindDialogItem, FindSearchPage, FindSearchRequest } from './find-dialog';
 import { DictionaryItemLinkDialog } from './dictionary-item-link-dialog';
 
@@ -14,6 +14,7 @@ export interface HtmlEditorProps {
   value: string;
   onChange: (value: string) => void;
   stickyOffset?: number;
+  contentMinHeight?: number | string;
   onDictionaryItemSearch?: (request: FindSearchRequest) => Promise<FindSearchPage>;
   filterPreviewHtml?: (html: string) => Promise<string>;
 }
@@ -49,6 +50,7 @@ export function HtmlEditor({
   value,
   onChange,
   stickyOffset = 60,
+  contentMinHeight,
   onDictionaryItemSearch,
   filterPreviewHtml
 }: HtmlEditorProps): ReactElement {
@@ -56,6 +58,7 @@ export function HtmlEditor({
   const [sourceValue, setSourceValue] = useState(value);
   const [previewValue, setPreviewValue] = useState(value);
   const [insertDictionaryDialogOpen, setInsertDictionaryDialogOpen] = useState(false);
+  const latestEditorValueRef = useRef<string | null>(null);
 
   const openInsertDictionaryDialog = useCallback(() => {
     if (!onDictionaryItemSearch) {
@@ -107,7 +110,9 @@ export function HtmlEditor({
     content: previewValue,
     onUpdate: ({ editor: currentEditor }) => {
       if (!sourceMode) {
-        onChange(currentEditor.getHTML());
+        const currentValue = currentEditor.getHTML();
+        latestEditorValueRef.current = currentValue;
+        onChange(currentValue);
       }
     }
   });
@@ -119,6 +124,10 @@ export function HtmlEditor({
     }
 
     if (!editor) {
+      return;
+    }
+
+    if (latestEditorValueRef.current === value) {
       return;
     }
 
@@ -190,6 +199,7 @@ export function HtmlEditor({
         editor={editor}
         styles={{
           content: {
+            minHeight: contentMinHeight,
             '& table': {
               borderCollapse: 'collapse',
               tableLayout: 'fixed',

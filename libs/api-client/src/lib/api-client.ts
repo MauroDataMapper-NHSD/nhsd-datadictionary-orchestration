@@ -90,11 +90,20 @@ export type PreviewDetail = {
   description?: string;
   stereotype?: string;
   [key: string]: unknown;
+  htmlStructure?: string;
 };
 
 export type PreviewPath = {
+  originalPath: string;
   path: string;
   stereotype: string;
+};
+
+export type ImportDataSetFromTosPayload = {
+  modelName: string;
+  importFile: File;
+  folderId: string;
+  description?: string;
 };
 
 export type PreviewReference = {
@@ -293,16 +302,43 @@ export class OrchestrationApiClient {
     );
   }
 
-  async getPreviewPath(dictionaryId: string, path: string): Promise<PreviewPath> {
-    if (!dictionaryId || !path) {
+  async getPreviewPaths(dictionaryId: string, paths: readonly string[]): Promise<PreviewPath[]> {
+    if (!dictionaryId || paths.length === 0 || paths.some((path) => !path)) {
       throw new Error('Invalid preview path request');
     }
 
-    const searchParams = new URLSearchParams({ path });
+    const searchParams = new URLSearchParams();
+    paths.forEach((path) => searchParams.append('path', path));
     const url =
       `${this.config.baseUrl}/api/nhsdd/${encodeURIComponent(dictionaryId)}/previewPath` +
       `?${searchParams.toString()}`;
-    return fetchJsonDedup<PreviewPath>(url);
+    return fetchJsonDedup<PreviewPath[]>(url);
+  }
+
+  async importDataSetFromTos(payload: ImportDataSetFromTosPayload): Promise<void> {
+    if (!payload.modelName.trim() || !payload.folderId.trim() || !payload.importFile) {
+      throw new Error('Invalid TOS data set import request');
+    }
+
+    const formData = new FormData();
+    formData.append('modelName', payload.modelName);
+    formData.append('importFile', payload.importFile);
+    formData.append('folderId', payload.folderId);
+    if (payload.description !== undefined) {
+      formData.append('description', payload.description);
+    }
+
+    const response = await fetch(
+      `${this.config.baseUrl}/api/dataModels/import/uk.nhs.datadictionary.importer/DataSetTOSImporter/1.0.0`,
+      withSession({
+        method: 'POST',
+        body: formData
+      })
+    );
+
+    if (!response.ok) {
+      throw new Error(`Request failed: ${response.status} ${response.statusText}`);
+    }
   }
 
   async getPreviewReferences(branchId: string, index: string, id: string): Promise<PreviewReference[]> {

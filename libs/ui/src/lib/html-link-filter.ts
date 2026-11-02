@@ -1,13 +1,14 @@
 export interface HtmlLinkFilterRequest {
-  path: string;
+  paths: string[];
 }
 
 export interface HtmlLinkResolution {
+  originalPath: string;
   path: string;
   stereotype: string;
 }
 
-export type HtmlLinkPathResolver = (request: HtmlLinkFilterRequest) => Promise<HtmlLinkResolution>;
+export type HtmlLinkPathResolver = (request: HtmlLinkFilterRequest) => Promise<HtmlLinkResolution[]>;
 
 const customUriPattern = /^[a-z]{2}:/i;
 
@@ -53,33 +54,50 @@ export async function filterHtmlLinks(
     return href ? customUriPattern.test(href) : false;
   });
 
-  const replacements = await Promise.all(
-    links.map(async (link) => {
-      const path = link.getAttribute('href');
+  const paths = Array.from(new Set(links.map((link) => link.getAttribute('href')).filter(
+    (path): path is string => Boolean(path)
+  )));
 
-      if (!path) {
-        return;
-      }
+  if (paths.length === 0) {
+    return parsedDocument.body.innerHTML;
+  }
 
-      try {
-        const resolvedLink = await resolvePath({ path });
-        if (!resolvedLink.path || !resolvedLink.stereotype) {
-          throw new Error('Preview path resolver returned an incomplete link.');
-        }
+  let resolutions: HtmlLinkResolution[];
+  try {
+    resolutions = await resolvePath({ paths });
+  } catch (error: unknown) {
+    paths.forEach((path) => console.error(`Failed to resolve preview path for "${path}".`, error));
+    return parsedDocument.body.innerHTML;
+  }
 
-        return {
-          original: link.outerHTML,
-          replacement: replaceClassAttribute(
-            replaceHrefAttribute(link.outerHTML, resolvedLink.path),
-            resolvedLink.stereotype
-          )
-        };
-      } catch (error: unknown) {
-        console.error(`Failed to resolve preview path for "${path}".`, error);
-        return null;
-      }
-    })
-  );
+  const resolutionsByPath = new Map(resolutions.map((resolution) => [resolution.originalPath, resolution]));
+  const replacements = links.map((link) => {
+    const path = link.getAttribute('href');
+    if (!path) {
+      return null;
+    }
+
+    const resolvedLink = resolutionsByPath.get(path);
+    if (!resolvedLink || !resolvedLink.path || !resolvedLink.stereotype) {
+      console.error(
+        `Failed to resolve preview path for "${path}".`,
+        new Error(
+          resolvedLink
+            ? 'Preview path resolver returned an incomplete link.'
+            : 'Preview path resolver did not return a matching link.'
+        )
+      );
+      return null;
+    }
+
+    return {
+      original: link.outerHTML,
+      replacement: replaceClassAttribute(
+        replaceHrefAttribute(link.outerHTML, resolvedLink.path),
+        resolvedLink.stereotype
+      )
+    };
+  });
 
   return replacements.reduce(
     (filteredHtml, replacement) =>

@@ -50,6 +50,7 @@ import {
   FindSearchRequest,
   filterHtmlLinks,
   HtmlEditor,
+  ImportDataSetFromTosData,
   PageDialog,
   PageOption,
   PublishMenuAction,
@@ -1106,7 +1107,7 @@ export function App(): ReactElement {
 
       return filterHtmlLinks(
         html,
-        ({ path }) => apiClient.getPreviewPath(selectedBranchId, path)
+        ({ paths }) => apiClient.getPreviewPaths(selectedBranchId, paths)
       );
     },
     [selectedBranchId]
@@ -1235,6 +1236,23 @@ export function App(): ReactElement {
     // Save wiring will be added once backend edit endpoint is available.
     setEditDialogOpened(false);
   };
+
+  const handleImportDataSetFromTos = useCallback(
+    async (data: ImportDataSetFromTosData) => {
+      await apiClient.importDataSetFromTos({
+        modelName: data.dataSetName,
+        importFile: data.file,
+        folderId: data.folderId,
+        description: data.description
+      });
+      notifications.show({
+        color: 'green',
+        title: 'TOS Import',
+        message: `Imported data set "${data.dataSetName}" into folder "${data.folder}".`
+      });
+    },
+    []
+  );
 
   const handleLoadStatistics = async (branchId: string) => {
     const stats = await apiClient.getBranchStatistics(branchId);
@@ -1406,6 +1424,8 @@ export function App(): ReactElement {
               onPageOptionsChange={handlePageOptionsChange}
               onEditBusinessDefinition={handleEditBusinessDefinition}
               onEditPreviewItem={handleEditPreviewItem}
+              onImportDataSetFromTos={handleImportDataSetFromTos}
+              onDictionaryItemSearch={searchDictionaryItems}
             />
           }
         />

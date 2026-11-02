@@ -6,6 +6,7 @@ import { vi } from 'vitest';
 import { AppLayout, BranchPicker, FeaturePage } from './ui';
 import { HtmlEditor } from './html-editor';
 import { filterHtmlLinks } from './html-link-filter';
+import { ImportDataSetFromTosDialog } from './import-data-set-from-tos-dialog';
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -124,10 +125,12 @@ describe('Ui', () => {
     const filterPreviewHtml = (html: string) =>
       filterHtmlLinks(
         html,
-        async ({ path }) => ({
-          path: `/preview/branch-a/supportingInformation/item-123?path=${encodeURIComponent(path)}`,
-          stereotype: 'supportingInformation'
-        })
+        async ({ paths }) =>
+          paths.map((originalPath) => ({
+            originalPath,
+            path: `/preview/branch-a/supportingInformation/item-123?path=${encodeURIComponent(originalPath)}`,
+            stereotype: 'supportingInformation'
+          }))
       );
 
     render(
@@ -145,22 +148,25 @@ describe('Ui', () => {
 
   it('should preserve successful link rewrites when another link cannot be resolved', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const filteredHtml = await filterHtmlLinks(
-      '<p><a href="te:Unavailable">Unavailable</a><a href="tm:Available">Available</a></p>',
-      async ({ path }) => {
-        if (path === 'te:Unavailable') {
-          throw new Error('Not found');
-        }
-        return {
+    const resolvePaths = vi.fn(async ({ paths }: { paths: string[] }) =>
+      paths
+        .filter((path) => path === 'tm:Available')
+        .map((originalPath) => ({
+          originalPath,
           path: '/preview/branch-a/supportingInformation/item-123',
           stereotype: 'supportingInformation'
-        };
-      },
+        }))
+    );
+    const filteredHtml = await filterHtmlLinks(
+      '<p><a href="te:Unavailable">Unavailable</a><a href="tm:Available">Available</a></p>',
+      resolvePaths
     );
 
     expect(filteredHtml).toContain('href="te:Unavailable"');
     expect(filteredHtml).toContain('href="/preview/branch-a/supportingInformation/item-123"');
     expect(filteredHtml).toContain('class="supportingInformation"');
+    expect(resolvePaths).toHaveBeenCalledTimes(1);
+    expect(resolvePaths).toHaveBeenCalledWith({ paths: ['te:Unavailable', 'tm:Available'] });
     consoleError.mockRestore();
   });
 
@@ -205,4 +211,194 @@ describe('Ui', () => {
       });
     }
   );
+
+  describe('ImportDataSetFromTosDialog', () => {
+    it('should render the form with folder set to current folder and submit button disabled', () => {
+      render(
+        <MantineProvider>
+          <ImportDataSetFromTosDialog
+            opened={true}
+            onClose={() => undefined}
+            currentFolderId="folder-current"
+            currentFolder="Admitted Patient Care"
+            folderOptions={[
+              { id: 'folder-current', name: 'Admitted Patient Care' },
+              { id: 'folder-emergency', name: 'Emergency Care' },
+              { id: 'folder-mental-health', name: 'Mental Health' }
+            ]}
+          />
+        </MantineProvider>
+      );
+
+      expect(screen.getByText('Import a new Data Set from TOS')).toBeTruthy();
+      expect(screen.getByText('Import Parameters')).toBeTruthy();
+      expect(
+        (screen.getByLabelText(/^Folder/i, { selector: 'input' }) as HTMLInputElement).value
+      ).toBe('Admitted Patient Care');
+      expect(
+        (screen.getByLabelText(/^Data Set Name/i, { selector: 'input' }) as HTMLInputElement).value
+      ).toBe('');
+      expect(screen.getByText('Description')).toBeTruthy();
+      expect(screen.getByLabelText(/^TOS Upload/i)).toBeTruthy();
+
+      const submitButton = screen.getByRole('button', { name: 'Submit' }) as HTMLButtonElement;
+      expect(submitButton.disabled).toBe(true);
+    });
+
+    it('should only enable the submit button when all three options are complete', async () => {
+      const onSubmit = vi.fn();
+      const onClose = vi.fn();
+
+      render(
+        <MantineProvider>
+          <ImportDataSetFromTosDialog
+            opened={true}
+            onClose={onClose}
+            currentFolderId="folder-current"
+            currentFolder="Admitted Patient Care"
+            folderOptions={[
+              { id: 'folder-current', name: 'Admitted Patient Care' },
+              { id: 'folder-emergency', name: 'Emergency Care' }
+            ]}
+            onSubmit={onSubmit}
+          />
+        </MantineProvider>
+      );
+
+      const submitButton = screen.getByRole('button', { name: 'Submit' }) as HTMLButtonElement;
+      const nameInput = screen.getByLabelText(/^Data Set Name/i, { selector: 'input' });
+      const uploadInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+
+      expect(submitButton.disabled).toBe(true);
+
+      // Enter data set name only
+      fireEvent.change(nameInput, { target: { value: 'CDS V6-2-3' } });
+      expect(submitButton.disabled).toBe(true);
+
+      // Upload file as well -> now all 3 are complete
+      const testFile = new File(['<tos/>'], 'tos-test.xml', { type: 'text/xml' });
+      fireEvent.change(uploadInput, { target: { files: [testFile] } });
+
+      expect(submitButton.disabled).toBe(false);
+
+      // Clear name -> disables again
+      fireEvent.change(nameInput, { target: { value: '' } });
+      expect(submitButton.disabled).toBe(true);
+
+      // Re-enter name and submit
+      fireEvent.change(nameInput, { target: { value: 'CDS V6-2-3' } });
+      expect(submitButton.disabled).toBe(false);
+
+      fireEvent.click(submitButton);
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith({
+          folder: 'Admitted Patient Care',
+          folderId: 'folder-current',
+          dataSetName: 'CDS V6-2-3',
+          description: '',
+          file: testFile
+        });
+        expect(onClose).toHaveBeenCalled();
+      });
+    });
+
+    it('should call onClose when cancel is clicked', () => {
+      const onClose = vi.fn();
+
+      render(
+        <MantineProvider>
+          <ImportDataSetFromTosDialog
+            opened={true}
+            onClose={onClose}
+            currentFolderId="folder-current"
+            currentFolder="Admitted Patient Care"
+          />
+        </MantineProvider>
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it('should use the HTML editor dictionary link tooling for the description', async () => {
+      const onSearch = vi.fn().mockResolvedValue({
+        count: 1,
+        items: [
+          {
+            name: 'Example Item',
+            stereotype: 'businessDefinition',
+            catalogueItemId: 'abc-123',
+            mauroPath: 'te:Business Definitions|tm:Example Item'
+          }
+        ]
+      });
+      const onSubmit = vi.fn();
+      const file = new File(['<tos/>'], 'tos.xml', { type: 'text/xml' });
+
+      render(
+        <MantineProvider>
+          <ImportDataSetFromTosDialog
+            opened={true}
+            onClose={() => undefined}
+            currentFolderId='folder-current'
+            currentFolder='Admitted Patient Care'
+            onDictionaryItemSearch={onSearch}
+            onSubmit={onSubmit}
+          />
+        </MantineProvider>
+      );
+
+      fireEvent.click(screen.getByLabelText('Insert Link to Dictionary Item'));
+      await waitFor(() => expect(onSearch).toHaveBeenCalled());
+      fireEvent.click(await screen.findByRole('button', { name: 'Example Item' }));
+
+      fireEvent.change(screen.getByLabelText(/^Data Set Name/i, { selector: 'input' }), {
+        target: { value: 'CDS V6-2-3' }
+      });
+      fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+        target: { files: [file] }
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            description: expect.stringContaining('Example Item'),
+            file
+          })
+        )
+      );
+    });
+
+    it('should show an import failure and keep the dialog open', async () => {
+      const onSubmit = vi.fn().mockRejectedValue(new Error('Import rejected'));
+      const onClose = vi.fn();
+
+      render(
+        <MantineProvider>
+          <ImportDataSetFromTosDialog
+            opened={true}
+            onClose={onClose}
+            currentFolderId='folder-current'
+            currentFolder='Admitted Patient Care'
+            onSubmit={onSubmit}
+          />
+        </MantineProvider>
+      );
+
+      fireEvent.change(screen.getByLabelText(/^Data Set Name/i, { selector: 'input' }), {
+        target: { value: 'CDS V6-2-3' }
+      });
+      fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+        target: {
+          files: [new File(['<tos/>'], 'tos-test.xml', { type: 'text/xml' })]
+        }
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      expect((await screen.findByRole('alert')).textContent).toBe('Import rejected');
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
 });

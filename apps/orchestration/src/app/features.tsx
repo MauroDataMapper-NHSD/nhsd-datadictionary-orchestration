@@ -38,7 +38,12 @@ import styles from './app.module.scss';
 import {
   BranchPicker,
   BranchPickerOption,
+  FindSearchPage,
+  FindSearchRequest,
   filterHtmlLinks,
+  ImportDataSetFromTosData,
+  ImportDataSetFromTosDialog,
+  ImportDataSetFromTosFolderOption,
   PageOption,
   PreviewBreadcrumb,
   PreviewToc,
@@ -1012,15 +1017,20 @@ export function PreviewIndexPage() {
 export function PreviewDetailPage({
   onPageOptionsChange,
   onEditBusinessDefinition,
-  onEditPreviewItem
+  onEditPreviewItem,
+  onImportDataSetFromTos,
+  onDictionaryItemSearch
 }: {
   onPageOptionsChange?: (options: PageOption[]) => void;
   onEditBusinessDefinition?: (data: BusinessDefinitionEditData) => void;
   onEditPreviewItem?: (data: PreviewItemEditData) => void;
+  onImportDataSetFromTos?: (data: ImportDataSetFromTosData) => void | Promise<void>;
+  onDictionaryItemSearch?: (request: FindSearchRequest) => Promise<FindSearchPage>;
 }) {
   const api = useApi();
   const { branch: branchId, index, id } = useParams();
   const [detail, setDetail] = useState<RichPreviewDetail | null>(null);
+  const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [references, setReferences] = useState<PreviewReference[]>([]);
   const [filteredDescription, setFilteredDescription] = useState<string>();
   const [filteredNationalCodeDescriptions, setFilteredNationalCodeDescriptions] = useState<string[]>([]);
@@ -1052,7 +1062,7 @@ export function PreviewDetailPage({
          }
        });
      return () => controller.abort();
-   }, [api, branchId, endpoint, id]);
+   }, [api, branchId, endpoint, id, detailRefreshKey]);
 
   const description =
     detail?.description ??
@@ -1070,7 +1080,7 @@ export function PreviewDetailPage({
 
     void filterHtmlLinks(
       description,
-      ({ path }) => api.getPreviewPath(branchId, path)
+      ({ paths }) => api.getPreviewPaths(branchId, paths)
     )
       .then((filteredValue) => {
         if (!cancelled) {
@@ -1106,7 +1116,7 @@ export function PreviewDetailPage({
         try {
           return await filterHtmlLinks(
             code.description,
-            ({ path }) => api.getPreviewPath(branchId, path)
+            ({ paths }) => api.getPreviewPaths(branchId, paths)
           );
         } catch (error) {
           console.error(`Failed to filter national code description "${code.code}":`, error);
@@ -1141,18 +1151,87 @@ export function PreviewDetailPage({
     normalizedIndex === 'businessDefinition' ||
     normalizePreviewRouteIndex(detail?.stereotype) === 'businessDefinition';
 
+  const isDataSetFolderPreview =
+    normalizedIndex === 'dataSetFolder' ||
+    normalizePreviewRouteIndex(detail?.stereotype) === 'dataSetFolder';
+  const canImportFromTos = isDataSetFolderPreview && Boolean(id) && id !== 'root';
+
+  const [importTosDialogOpen, setImportTosDialogOpen] = useState(false);
+  const [availableFolders, setAvailableFolders] = useState<ImportDataSetFromTosFolderOption[]>([]);
+
+  useEffect(() => {
+    if (!canImportFromTos || !branchId) {
+      setAvailableFolders([]);
+      return;
+    }
+
+    setAvailableFolders([]);
+    let cancelled = false;
+    api
+      .getPreviewIndex(branchId, 'dataSetFolders')
+      .then((items) => {
+        if (!cancelled && Array.isArray(items)) {
+          setAvailableFolders(
+            items.flatMap((item) => {
+              const folderId = item?.catalogueId;
+              const folderName = item?.name;
+              return typeof folderId === 'string' && typeof folderName === 'string'
+                ? [{ id: folderId, name: folderName }]
+                : [];
+            })
+          );
+        }
+      })
+      .catch(() => {
+        // Fallback: child folders and current folder are used
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, branchId, canImportFromTos]);
+
+  useEffect(() => {
+    setImportTosDialogOpen(false);
+  }, [branchId, id]);
+
+  const folderOptions = useMemo(() => {
+    const folders = [
+      ...(id && detail?.name ? [{ id, name: detail.name }] : []),
+      ...(detail?.childFolders?.flatMap((folder) => {
+        const folderId = folder?.catalogueId;
+        const folderName = folder?.name;
+        return typeof folderId === 'string' && typeof folderName === 'string'
+          ? [{ id: folderId, name: folderName }]
+          : [];
+      }) ?? []),
+      ...availableFolders
+    ].filter(
+      (folder) =>
+        typeof folder?.id === 'string' &&
+        typeof folder.name === 'string' &&
+        folder.id.trim().length > 0 &&
+        folder.name.trim().length > 0
+    );
+    return Array.from(new Map(folders.map((folder) => [folder.id, folder])).values());
+  }, [id, detail?.name, detail?.childFolders, availableFolders]);
+
   useEffect(() => {
     if (
       !detail ||
-      (!isEditablePreviewType(normalizedIndex) && !isBusinessDefinitionPreview) ||
+      (!isEditablePreviewType(normalizedIndex) &&
+        !isBusinessDefinitionPreview &&
+        !isDataSetFolderPreview) ||
       !onPageOptionsChange
     ) {
       onPageOptionsChange?.([]);
       return;
     }
 
-    onPageOptionsChange([
-      {
+    const options: PageOption[] = [];
+
+    if (isEditablePreviewType(normalizedIndex) || isBusinessDefinitionPreview) {
+      options.push({
         label: 'Edit this page...',
         onClick: () => {
           if (isBusinessDefinitionPreview) {
@@ -1218,13 +1297,26 @@ export function PreviewDetailPage({
             });
           }
         }
-      }
-    ]);
+      });
+    }
+
+    if (canImportFromTos) {
+      options.push({
+        label: 'Import a new Data Set from TOS',
+        onClick: () => {
+          setImportTosDialogOpen(true);
+        }
+      });
+    }
+
+    onPageOptionsChange(options);
 
     return () => onPageOptionsChange([]);
   }, [
     detail,
     isBusinessDefinitionPreview,
+    canImportFromTos,
+    isDataSetFolderPreview,
     normalizedIndex,
     onEditBusinessDefinition,
     onEditPreviewItem,
@@ -1244,6 +1336,8 @@ export function PreviewDetailPage({
     ...detail,
     stereotype: detail.stereotypeForPreview ?? detail.stereotype
   });
+  const isDataSetCollection =
+    normalizedIndex === 'dataSet' || normalizedIndex === 'dataSetFolder';
 
    const tocLinks: TocLink[] = [];
    if (detail.formatLength) tocLinks.push({ label: 'Format / Length', anchor: sectionId('Format / Length') });
@@ -1288,8 +1382,12 @@ export function PreviewDetailPage({
         items={[
           { label: 'Preview', to: `/preview/${branchId}` },
           {
-            label: indexTitleMap[normalizedIndex] ?? normalizedIndex,
-            to: `/preview/${branchId}/${normalizedIndex}`
+            label: isDataSetCollection
+              ? 'DataSets'
+              : indexTitleMap[normalizedIndex] ?? normalizedIndex,
+            to: isDataSetCollection
+              ? `/preview/${branchId}/dataSetFolder/root`
+              : `/preview/${branchId}/${normalizedIndex}`
           },
           { label: detail.name }
         ]}
@@ -1389,9 +1487,9 @@ export function PreviewDetailPage({
               </PreviewSection>
             )}
 
-            {detail.definition && (
+            {detail.htmlStructure && (
               <PreviewSection title="Specification">
-                <div className="specification" dangerouslySetInnerHTML={{ __html: detail.definition }} />
+                <div className="specification" dangerouslySetInnerHTML={{ __html: detail.htmlStructure }} />
               </PreviewSection>
             )}
 
@@ -1617,20 +1715,24 @@ export function PreviewDetailPage({
           <PreviewToc links={tocLinks} onNavigate={scrollToAnchor} />
         </Grid.Col>
       </Grid>
+
+      {canImportFromTos && detail && (
+        <ImportDataSetFromTosDialog
+          opened={importTosDialogOpen}
+          onClose={() => setImportTosDialogOpen(false)}
+          currentFolderId={id ?? ''}
+          currentFolder={detail.name}
+          folderOptions={folderOptions}
+          onDictionaryItemSearch={onDictionaryItemSearch}
+          onSubmit={async (data) => {
+            await onImportDataSetFromTos?.(data);
+            setDetailRefreshKey((currentKey) => currentKey + 1);
+          }}
+        />
+      )}
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
 
 
 

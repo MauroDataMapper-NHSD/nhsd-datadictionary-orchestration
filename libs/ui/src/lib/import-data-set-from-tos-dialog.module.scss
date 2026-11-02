@@ -1,0 +1,23 @@
+.importSection {
+  border: 1px solid #d9e2ef;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.importSectionHeader {
+  background: #eef4fb;
+  border-bottom: 1px solid #d9e2ef;
+  padding: 0.6rem 0.85rem;
+  color: #003087;
+}
+
+.importSectionTable {
+  :global(td) {
+    vertical-align: top;
+  }
+
+  :global(tr:has(.mantine-TextInput-root):not(:has(.mantine-RichTextEditor-root))) :global(td) {
+    height: 54px;
+  }
+}
