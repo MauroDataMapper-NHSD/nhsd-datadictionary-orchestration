@@ -62,7 +62,12 @@ export type IntegrityCheckComponent = {
 
 export type IntegrityIssue = {
   name?: string;
+  label?: string;
+  title?: string;
+  id?: string;
+  itemId?: string;
   stereotype?: string;
+  domainType?: string;
   retired?: boolean;
   catalogueItemId?: string;
   component?: IntegrityCheckComponent;
@@ -134,6 +139,7 @@ export type PreviewLinkItem = {
   catalogueId: string;
   name: string;
   stereotype: string;
+  retired?: boolean;
   key?: string;
   relationship?: string;
 };

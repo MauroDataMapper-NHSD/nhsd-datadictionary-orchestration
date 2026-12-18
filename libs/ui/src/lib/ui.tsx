@@ -105,6 +105,8 @@ export interface IntegrityCheckMenuComponent {
 
 export interface IntegrityCheckMenuIssue {
   name?: string;
+  label?: string;
+  title?: string;
   stereotype?: string;
   retired?: boolean;
   catalogueItemId?: string;
