@@ -18,6 +18,7 @@ SPDX-License-Identifier: Apache-2.0
 
 module.exports = {
   preset: 'jest-preset-angular',
+  roots: ['<rootDir>/src'],
   setupFilesAfterEnv: ['<rootDir>/src/setupJest.ts'],
   coveragePathIgnorePatterns: [
     '<rootDir>/jestSetup.ts',
