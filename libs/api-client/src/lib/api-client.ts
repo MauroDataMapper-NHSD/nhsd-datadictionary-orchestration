@@ -182,6 +182,19 @@ export type SignInResult = {
   needsToResetPassword?: boolean;
 };
 
+export type CurrentUser = {
+  id?: string;
+  emailAddress?: string;
+  firstName?: string;
+  lastName?: string;
+  needsToResetPassword?: boolean;
+  groups?: Array<{ name?: string }>;
+};
+
+export type SessionAuthenticationStatus = {
+  authenticatedSession?: boolean;
+};
+
 export type PublicOpenIdConnectProvider = {
   id: string;
   label: string;
@@ -353,7 +366,7 @@ export class OrchestrationApiClient {
 
   async generateCodeSystems(branchId: string): Promise<GeneratedArtifact> {
     const response = await fetch(
-      `${this.config.baseUrl}/api/nhsdd/${encodeURIComponent(branchId)}/publish/codeSystem/validateBundle`,
+      `${this.config.baseUrl}/api/nhsdd/${encodeURIComponent(branchId)}/publish/codeSystems`,
       withSession()
     );
     return asArtifact(response, 'codesystems.zip');
@@ -361,7 +374,7 @@ export class OrchestrationApiClient {
 
   async generateValueSets(branchId: string): Promise<GeneratedArtifact> {
     const response = await fetch(
-      `${this.config.baseUrl}/api/nhsdd/${encodeURIComponent(branchId)}/publish/valueSet/validateBundle`,
+      `${this.config.baseUrl}/api/nhsdd/${encodeURIComponent(branchId)}/publish/valueSets`,
       withSession()
     );
     return asArtifact(response, 'valuesets.zip');
@@ -392,6 +405,33 @@ export class OrchestrationApiClient {
   async getMauroModules(): Promise<MauroModule[]> {
     const response = await fetch(`${this.config.baseUrl}/api/admin/modules`, withSession());
     return asJson<MauroModule[]>(response);
+  }
+
+  async isAuthenticated(): Promise<boolean> {
+    const response = await fetch(`${this.config.baseUrl}/api/session/isAuthenticated`, withSession());
+    if (response.status === 401) {
+      return false;
+    }
+
+    const status = await asJson<SessionAuthenticationStatus>(response);
+    return status.authenticatedSession === true;
+  }
+
+  async getCurrentUser(): Promise<SignInResult> {
+    const response = await fetch(`${this.config.baseUrl}/api/catalogueUsers/currentUser`, withSession());
+    const currentUser = await asJson<CurrentUser>(response);
+    if (!currentUser.id) {
+      throw new Error('Authenticated session did not include a user ID.');
+    }
+
+    return {
+      id: currentUser.id,
+      emailAddress: currentUser.emailAddress ?? '',
+      firstName: currentUser.firstName ?? '',
+      lastName: currentUser.lastName ?? '',
+      userRole: currentUser.groups?.find((group) => group.name?.trim())?.name,
+      needsToResetPassword: currentUser.needsToResetPassword
+    };
   }
 
   async signIn(payload: SignInRequestPayload): Promise<SignInResult> {

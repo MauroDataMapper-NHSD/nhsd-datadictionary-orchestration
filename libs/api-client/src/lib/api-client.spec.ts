@@ -7,6 +7,89 @@ describe('apiClient', () => {
     expect(client).toBeTruthy();
   });
 
+  it('should check whether the current session is authenticated', async () => {
+    const response = {
+      ok: true,
+      json: vi.fn().mockResolvedValue({ body: { authenticatedSession: true } })
+    } as unknown as Response;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+
+    await expect(
+      createOrchestrationApiClient('http://localhost:8080').isAuthenticated()
+    ).resolves.toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8080/api/session/isAuthenticated',
+      { credentials: 'include' }
+    );
+    fetchMock.mockRestore();
+  });
+
+  it('should return false when the current session is unauthenticated', async () => {
+    const response = { status: 401 } as Response;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+
+    await expect(
+      createOrchestrationApiClient('http://localhost:8080').isAuthenticated()
+    ).resolves.toBe(false);
+
+    fetchMock.mockRestore();
+  });
+
+  it('should load the current user from an authenticated session', async () => {
+    const response = {
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        body: {
+          id: 'user-1',
+          emailAddress: 'user@example.com',
+          firstName: 'Test',
+          lastName: 'User',
+          needsToResetPassword: false,
+          groups: [{ name: 'DataManager' }]
+        }
+      })
+    } as unknown as Response;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+
+    await expect(
+      createOrchestrationApiClient('http://localhost:8080').getCurrentUser()
+    ).resolves.toEqual({
+      id: 'user-1',
+      emailAddress: 'user@example.com',
+      firstName: 'Test',
+      lastName: 'User',
+      userRole: 'DataManager',
+      needsToResetPassword: false
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8080/api/catalogueUsers/currentUser',
+      { credentials: 'include' }
+    );
+    fetchMock.mockRestore();
+  });
+
+  it('should download CodeSystems from the publish endpoint', async () => {
+    const blob = new Blob(['codesystems']);
+    const response = {
+      ok: true,
+      headers: new Headers({ 'content-disposition': 'attachment; filename="codesystems.zip"' }),
+      blob: vi.fn().mockResolvedValue(blob)
+    } as unknown as Response;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+
+    await expect(
+      createOrchestrationApiClient('http://localhost:8080').generateCodeSystems('branch-a')
+    ).resolves.toEqual({ blob, filename: 'codesystems.zip' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8080/api/nhsdd/branch-a/publish/codeSystems',
+      { credentials: 'include' }
+    );
+    fetchMock.mockRestore();
+  });
+
   it('should return preview paths and stereotypes for multiple input paths', async () => {
     const response = {
       ok: true,

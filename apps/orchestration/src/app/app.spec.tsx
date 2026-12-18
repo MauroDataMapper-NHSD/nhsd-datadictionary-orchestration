@@ -33,6 +33,7 @@ describe('App', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
   });
 
   it('should render successfully', async () => {
@@ -62,6 +63,49 @@ describe('App', () => {
 
     await waitFor(() => {
       expect(getByText(/With this application, you can:/i)).toBeTruthy();
+    });
+  });
+
+  it('should restore the current user from an authenticated backend session', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      const body = url.endsWith('/api/session/isAuthenticated')
+        ? { body: { authenticatedSession: true } }
+        : url.endsWith('/api/catalogueUsers/currentUser')
+          ? {
+              body: {
+                id: 'user-1',
+                emailAddress: 'user@example.com',
+                firstName: 'Test',
+                lastName: 'User',
+                groups: [{ name: 'DataManager' }]
+              }
+            }
+          : { body: [] };
+
+      return Promise.resolve({
+        ok: true,
+        json: async () => body
+      } as Response);
+    });
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      writable: true,
+      value: fetchMock
+    });
+
+    render(
+      <MantineProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </MantineProvider>
+    );
+
+    await waitFor(() => {
+      expect(localStorage.getItem('userId')).toBe('user-1');
+      expect(localStorage.getItem('userName')).toBe('user@example.com');
+      expect(localStorage.getItem('role')).toBe('datamanager');
     });
   });
 });

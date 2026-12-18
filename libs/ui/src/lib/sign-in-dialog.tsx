@@ -5,7 +5,9 @@ import {
   PasswordInput,
   Stack,
   Box,
-  Divider,
+  Group,
+  Grid,
+  Paper,
   Text,
   Alert,
   Loader,
@@ -108,7 +110,7 @@ export function SignInDialog({
       onClose={onClose}
       title="Sign in"
       centered
-      size="md"
+      size="xl"
       closeButtonProps={{ 'aria-label': 'Close modal' }}
     >
       <Stack gap="md">
@@ -116,77 +118,100 @@ export function SignInDialog({
           Please sign in to continue using Mauro
         </Text>
 
-        <Box
-          component="form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleSignIn();
-          }}
-        >
-          <Stack gap="sm">
-            <TextInput
-              label="Email"
-              placeholder="Enter your email"
-              type="email"
-              disabled={isSubmitting}
-              value={email}
-              onChange={(event) => setEmail(event.currentTarget.value)}
-              onBlur={() => setEmailError(!email ? 'Email is required' : null)}
-              error={emailError}
-            />
-            <PasswordInput
-              label="Password"
-              placeholder="Enter your password"
-              disabled={isSubmitting}
-              value={password}
-              onChange={(event) => setPassword(event.currentTarget.value)}
-              onBlur={() => setPasswordError(!password ? 'Password is required' : null)}
-              error={passwordError}
-            />
+        <Grid gutter="lg" align="stretch">
+          <Grid.Col span={{ base: 12, sm: providers.length > 0 ? 6 : 12 }}>
+            <Box
+              component="form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleSignIn();
+              }}
+            >
+              <Stack gap="sm">
+                <TextInput
+                  label="Email"
+                  placeholder="Enter your email"
+                  type="email"
+                  disabled={isSubmitting}
+                  value={email}
+                  onChange={(event) => setEmail(event.currentTarget.value)}
+                  onBlur={() => setEmailError(!email ? 'Email is required' : null)}
+                  error={emailError}
+                />
+                <PasswordInput
+                  label="Password"
+                  placeholder="Enter your password"
+                  disabled={isSubmitting}
+                  value={password}
+                  onChange={(event) => setPassword(event.currentTarget.value)}
+                  onBlur={() => setPasswordError(!password ? 'Password is required' : null)}
+                  error={passwordError}
+                />
 
-            {error && (
-              <Alert color="red" title="Sign in failed">
-                {error}
-              </Alert>
-            )}
+                {error && (
+                  <Alert color="red" title="Sign in failed">
+                    {error}
+                  </Alert>
+                )}
 
-            <Button type="submit" fullWidth disabled={isSubmitting || isLoading}>
-              {isSubmitting || isLoading ? <Loader size="xs" /> : 'Sign in'}
-            </Button>
-          </Stack>
-        </Box>
-
-        {providers.length > 0 && (
-          <>
-            <Divider label="or" labelPosition="center" />
-            <Stack gap="xs">
-              {providers.map((provider) => (
-                <Button
-                  key={provider.id}
-                  variant="outline"
-                  onClick={() => handleOpenIdConnect(provider)}
-                  disabled={isSubmitting || isLoading}
-                  leftSection={
-                    provider.imageUrl ? (
-                          <Image src={provider.imageUrl} alt={provider.label} w={20} h={20} />
-                    ) : null
-                  }
-                >
-                  Sign in with {provider.label}
+                <Button type="submit" fullWidth disabled={isSubmitting || isLoading}>
+                  {isSubmitting || isLoading ? <Loader size="xs" /> : 'Sign in'}
                 </Button>
-              ))}
-            </Stack>
-          </>
-        )}
+              </Stack>
+            </Box>
+          </Grid.Col>
+          {providers.length > 0 && (
+            <Grid.Col span={{ base: 12, sm: 6 }}>
+              <Paper component="section" aria-labelledby="openid-connect-title" withBorder p="lg" h="100%">
+                <Stack gap="md">
+                  <Text id="openid-connect-title" fw={600}>
+                    OpenID Connect
+                  </Text>
+                  {providers.map((provider) => (
+                    <Group key={provider.id} gap="md" wrap="nowrap">
+                      {provider.imageUrl && (
+                        <Paper
+                          withBorder
+                          p="xs"
+                          w={72}
+                          h={72}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flex: '0 0 auto'
+                          }}
+                        >
+                          <Image
+                            src={provider.imageUrl}
+                            alt={provider.label}
+                            w={56}
+                            h={56}
+                            fit="contain"
+                          />
+                        </Paper>
+                      )}
+                      <Button
+                        type="button"
+                        size="lg"
+                        variant="outline"
+                        onClick={() => handleOpenIdConnect(provider)}
+                        disabled={isSubmitting || isLoading}
+                        style={{ flex: 1 }}
+                      >
+                        Sign in with {provider.label}
+                      </Button>
+                    </Group>
+                  ))}
+                </Stack>
+              </Paper>
+            </Grid.Col>
+          )}
+        </Grid>
       </Stack>
     </Modal>
   );
 }
 
 export default SignInDialog;
-
-
-
-
-
 

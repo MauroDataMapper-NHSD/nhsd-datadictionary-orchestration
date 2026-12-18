@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createOrchestrationApiClient } from 'api-client';
-import { getOpenIdConnectRedirectUri, persistUserSession } from './auth';
+import { getOpenIdConnectRedirectUri, persistUserSession, restoreUserSession } from './auth';
 import { STORAGE_KEYS, ROUTES, ERROR_MESSAGES } from './constants';
 
 const api = createOrchestrationApiClient(import.meta.env.VITE_MAURO_BASE_URL ?? 'http://localhost:8080');
@@ -25,14 +25,18 @@ export function OpenIdConnectCallbackPage(): ReactElement {
 
   useEffect(() => {
     const handleCallback = async () => {
-      const { code, state, sessionState, providerId } = getCallbackParams();
-
-      if (!providerId || !code || !state) {
-        setError(ERROR_MESSAGES.OPENID_MISSING_PARAMS);
-        return;
-      }
-
       try {
+        if (await restoreUserSession(api)) {
+          navigate(ROUTES.PREVIEW, { replace: true, state: { showInitialBranchPicker: true } });
+          return;
+        }
+
+        const { code, state, sessionState, providerId } = getCallbackParams();
+        if (!providerId || !code || !state) {
+          setError(ERROR_MESSAGES.OPENID_MISSING_PARAMS);
+          return;
+        }
+
         setMessage('Signing you in...');
         const user = await api.signIn({
           openidConnectProviderId: providerId,
@@ -63,7 +67,6 @@ export function OpenIdConnectCallbackPage(): ReactElement {
 }
 
 export default OpenIdConnectCallbackPage;
-
 
 
 

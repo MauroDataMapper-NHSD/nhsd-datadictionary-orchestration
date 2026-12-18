@@ -3,6 +3,11 @@ import { STORAGE_KEYS } from './constants';
 
 const USER_SESSION_EXPIRY_DAYS = 1;
 
+type SessionClient = {
+  isAuthenticated: () => Promise<boolean>;
+  getCurrentUser: () => Promise<SignInResult>;
+};
+
 export function persistUserSession(user: SignInResult): void {
   const expiryDate = new Date();
   expiryDate.setDate(expiryDate.getDate() + USER_SESSION_EXPIRY_DAYS);
@@ -17,6 +22,15 @@ export function persistUserSession(user: SignInResult): void {
   localStorage.setItem(STORAGE_KEYS.ROLE, user.userRole?.toLowerCase() ?? '');
   localStorage.setItem(STORAGE_KEYS.NEEDS_TO_RESET_PASSWORD, (user.needsToResetPassword ?? false).toString());
   localStorage.setItem(STORAGE_KEYS.USER_SESSION_EXPIRY, expiryDate.toISOString());
+}
+
+export async function restoreUserSession(client: SessionClient): Promise<boolean> {
+  if (!(await client.isAuthenticated())) {
+    return false;
+  }
+
+  persistUserSession(await client.getCurrentUser());
+  return true;
 }
 
 export function clearUserSession(): void {
@@ -36,5 +50,4 @@ export function clearUserSession(): void {
 export function getOpenIdConnectRedirectUri(): string {
   return new URL(`${import.meta.env.BASE_URL}redirects/open-id-connect-redirect.html`, window.location.origin).toString();
 }
-
 

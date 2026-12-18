@@ -1,7 +1,12 @@
 import { notifications } from '@mantine/notifications';
 import { saveAs } from 'file-saver';
 import { IconEdit, IconGripVertical, IconTrash } from '@tabler/icons-react';
-import { clearUserSession, getOpenIdConnectRedirectUri, persistUserSession } from './auth';
+import {
+  clearUserSession,
+  getOpenIdConnectRedirectUri,
+  persistUserSession,
+  restoreUserSession
+} from './auth';
 import { OpenIdConnectCallbackPage } from './openid-connect-callback';
 import {
   BusinessDefinitionEditData,
@@ -1053,6 +1058,7 @@ function PreviewItemEditForm({
 
 export function App(): ReactElement {
   const [openIdConnectProviders, setOpenIdConnectProviders] = useState<OpenIdConnectProvider[]>([]);
+  const [sessionAuthenticated, setSessionAuthenticated] = useState<boolean | null>(null);
   const [branches, setBranches] = useState<BranchSummary[]>([]);
   const [branchesLoading, setBranchesLoading] = useState(true);
   const [branchesError, setBranchesError] = useState<string | null>(null);
@@ -1066,6 +1072,32 @@ export function App(): ReactElement {
     localStorage.getItem(STORAGE_KEYS.SELECTED_BRANCH_ID)
   );
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (window.location.pathname === ROUTES.AUTH_CALLBACK) {
+      return;
+    }
+
+    let active = true;
+    const initializeSession = async () => {
+      try {
+        const authenticated = await restoreUserSession(apiClient);
+        if (!authenticated) {
+          clearUserSession();
+        }
+        if (active) {
+          setSessionAuthenticated(authenticated);
+        }
+      } catch (err) {
+        console.error('Failed to initialize the current session:', err);
+      }
+    };
+
+    void initializeSession();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const searchDictionaryItems = useCallback(
     async ({ prefix, offset, max }: FindSearchRequest): Promise<FindSearchPage> => {
@@ -1145,6 +1177,7 @@ export function App(): ReactElement {
 
   const handleSignOut = async () => {
     clearUserSession();
+    setSessionAuthenticated(false);
     localStorage.removeItem(STORAGE_KEYS.SELECTED_BRANCH_ID);
     setSelectedBranchId(null);
     setPageOptions([]);
@@ -1162,6 +1195,7 @@ export function App(): ReactElement {
     try {
       const result = await apiClient.signIn({ username, password });
       persistUserSession(result);
+      setSessionAuthenticated(true);
       navigate(ROUTES.PREVIEW, { replace: true, state: { showInitialBranchPicker: true } });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : ERROR_MESSAGES.SIGN_IN_FAILED;
@@ -1406,6 +1440,7 @@ export function App(): ReactElement {
       signInHref={mauroBaseUrl}
       onSignIn={handleSignIn}
       onSignOut={handleSignOut}
+      sessionAuthenticated={sessionAuthenticated}
       onOpenIdConnect={handleOpenIdConnect}
       openIdConnectProviders={openIdConnectProviders}
       mauroBaseUrl={mauroBaseUrl}

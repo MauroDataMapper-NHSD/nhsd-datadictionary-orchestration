@@ -64,6 +64,7 @@ export interface AppLayoutProps {
   signInHref?: string;
   onSignIn?: (username: string, password: string) => Promise<void>;
   onSignOut?: () => void;
+  sessionAuthenticated?: boolean | null;
   onOpenIdConnect?: (provider: OpenIdConnectProvider) => Promise<void>;
   openIdConnectProviders?: OpenIdConnectProvider[];
   onFindSelect?: (item: FindDialogItem) => void;
@@ -133,7 +134,8 @@ export function AppLayout({ appTitle, version, links, pageOptions = [], pageOpti
                             onBranchChange, onLoadStatistics,
                             onLoadIntegrityChecks, onRunChangePaperPreview, onGeneratePublish,
                             onLoadAbout, mauroBaseUrl = '', signInHref,
-                            onSignIn, onSignOut, onOpenIdConnect, openIdConnectProviders = [],
+                            onSignIn, onSignOut, sessionAuthenticated = false,
+                            onOpenIdConnect, openIdConnectProviders = [],
                             onFindSelect, children }
                           : AppLayoutProps): ReactElement {
   const location = useLocation();
@@ -176,8 +178,8 @@ export function AppLayout({ appTitle, version, links, pageOptions = [], pageOpti
       !!localStorage.getItem('token') ||
       !!localStorage.getItem('userId') ||
       !!localStorage.getItem('userName');
-    setIsSignedIn(hasSession);
-  }, [location.key]);
+    setIsSignedIn(sessionAuthenticated || hasSession);
+  }, [location.key, sessionAuthenticated]);
 
   const handleSignOut = () => {
     localStorage.removeItem('userId');
@@ -732,7 +734,7 @@ export function AppLayout({ appTitle, version, links, pageOptions = [], pageOpti
       <Modal
         opened={publishActionRunning !== null}
         onClose={() => undefined}
-        title='Preparing download'
+        title='Downloading, please wait'
         centered
         closeOnClickOutside={false}
         closeOnEscape={false}
@@ -741,9 +743,8 @@ export function AppLayout({ appTitle, version, links, pageOptions = [], pageOpti
         <Stack align='center' gap='md' py='md'>
           <Loader size='lg' />
           <Text size='sm' ta='center'>
-            Retrieving{' '}
-            {publishActionRunning ? publishActionLabelMap[publishActionRunning] : 'file'}
-            {' '}from the API. Your download will start automatically.
+            Retrieving {publishActionRunning ? publishActionLabelMap[publishActionRunning] : 'file'} from the API.
+            Your download will start automatically.
           </Text>
         </Stack>
       </Modal>
